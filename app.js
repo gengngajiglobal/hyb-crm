@@ -1370,7 +1370,7 @@ function renderProfil() {
   h += '<div class="stack"><div class="card"><div class="card-h"><h3>Maklumat</h3></div><div class="card-b"><dl class="kv">' +
     kv('Hari & masa', esc(t.hariMasa)) + kv('Tarikh mula', esc(fmtV(t.tarikhMula))) + kv('Owner', esc(t.owner)) +
     kv('PIC AJK', esc(t.pic) + (t.telPic ? '<div>' + telLink(t.telPic, t.pic) + '</div>' : '')) +
-    kv('Guru', esc(t.guru) + (t.telGuru ? '<div>' + telLink(t.telGuru, t.guru) + '</div>' : '')) +
+    kv('Guru', esc(t.guru) + (telGuruTempat(t) ? '<div>' + telLink(telGuruTempat(t), t.guru) + '</div>' : '')) +
     kv('Catatan', esc(t.catatan)) + '</dl>' +
     (tulis ? '<label class="fld"><span>Tukar status</span><select class="sel" data-status-tempat="' + esc(t.id) + '">' + (D.senarai.statusTempat || []).map(function (s) {
       return '<option' + (s === t.status ? ' selected' : '') + '>' + esc(s) + '</option>';
@@ -3180,8 +3180,16 @@ function msgGuruLewat(x) {
   return 'Assalamualaikum ' + (x.t.guru || 'ustaz/ustazah') + '. Laporan kelas HYB ' + x.t.nama + ' untuk ' + tt +
     ' belum kami terima. Mohon isi melalui link laporan guru yang diberi. Terima kasih.';
 }
+/* No. tel guru untuk sesuatu tempat. Sumber utama: senarai Guru (padan nama, abaikan gelaran),
+   sebab tempat.telGuru hanya terisi bila guru ditugaskan melalui borang Guru. */
+function telGuruTempat(t) {
+  if (!t) return '';
+  var k = normNama(t.guru);
+  var g = k ? (S.D.guru || []).filter(function (x) { return x.tel && normNama(x.nama) === k; })[0] : null;
+  return (g && g.tel) || t.telGuru || '';
+}
 function butangWaGuru(x) {
-  var w = waLink(x.t.telGuru, msgGuruLewat(x));
+  var w = waLink(telGuruTempat(x.t), msgGuruLewat(x));
   return w ? '<a class="btn sm wa" href="' + esc(w) + '" target="_blank" rel="noopener" title="WhatsApp guru">' + ICON.wa + '</a>'
     : '<span class="btn sm wa" style="opacity:.45" title="' + (S.D.preview ? 'Nombor disembunyi dalam preview' : 'No. tel guru belum diisi') + '">' + ICON.wa + '</span>';
 }
