@@ -1217,16 +1217,28 @@ function laporanAkhir(tid) {
   L.sort(function (a, b) { return a.tarikh < b.tarikh ? 1 : a.tarikh > b.tarikh ? -1 : 0; });
   return L[0];
 }
+/* Senarai guru berdaftar (Aktif/Latihan/Simpanan) untuk dropdown; guru tempat yang belum didaftar ditambah supaya tak hilang. */
+function normGuru(n) { return String(n || '').toLowerCase().replace(/^\s*(ust\.?|ustaz|ustazah|ustzh\.?|cikgu|cg\.?)\s+/, '').replace(/\s+/g, ' ').trim(); }
+function senaraiGuruLaporan() {
+  var L = (S.D.guru || []).filter(function (g) { return ['Aktif', 'Latihan', 'Simpanan'].indexOf(g.status) > -1; })
+    .map(function (g) { return ((g.gelaran ? g.gelaran + ' ' : '') + g.nama).trim(); });
+  S.D.tempat.forEach(function (x) { if (x.guru && x.status !== 'Tutup' && !L.some(function (n) { return normGuru(n) === normGuru(x.guru); })) L.push(x.guru.trim()); });
+  return uniq(L.filter(Boolean)).sort(function (a, b) { return normGuru(a).localeCompare(normGuru(b)); });
+}
+function guruTempat(tid) {
+  var g = (TMAP[tid] || {}).guru; if (!g) return '';
+  return senaraiGuruLaporan().filter(function (n) { return normGuru(n) === normGuru(g); })[0] || g;
+}
 function borangLaporan(tempatId, tarikhKelas) {
   var D = S.D, t = TMAP[tempatId] || {};
   var opts = D.tempat.filter(function (x) { return bolehLaporan(x.id) && x.status !== 'Tutup'; }).map(function (x) { return { v: x.id, l: x.id + ' · ' + x.nama }; });
   bukaBorang({
     tajuk: 'Laporan kelas', sub: 'Diisi selepas setiap sesi kelas, atau oleh admin bagi pihak guru yang tak hantar.', fn: 'simpanLaporan', butang: 'Simpan laporan',
-    nilai: { tarikh: tarikhKelas || isoHari(), tempatId: tempatId || '', guru: t.guru || '' },
+    nilai: { tarikh: tarikhKelas || isoHari(), tempatId: tempatId || '', guru: guruTempat(tempatId) },
     fields: [
       { k: 'tarikh', l: 'Tarikh kelas', type: 'date', req: 1, max: isoHari() },
       { k: 'tempatId', l: 'Tempat', type: 'select', req: 1, opts: opts },
-      { k: 'guru', l: 'Guru yang mengajar', list: uniq(D.tempat.map(function (x) { return x.guru; }).concat((D.guru || []).filter(function (g) { return ['Aktif', 'Latihan', 'Simpanan'].indexOf(g.status) > -1; }).map(function (g) { return (g.gelaran ? g.gelaran + ' ' : '') + g.nama; }))) },
+      { k: 'guru', l: 'Guru yang mengajar', type: 'select', req: 1, kosong: 'Pilih guru...', opts: senaraiGuruLaporan(), help: 'Tukar jika guru lain yang mengajar (guru ganti).' },
       { k: 'senaraiHadir', l: 'Kehadiran pelajar', type: 'hadir', full: 1 },
       { k: 'hadir', l: 'Bilangan hadir', type: 'number', req: 1, min: 0, max: 200, show: function (v) { return !pelajarKelas(v.tempatId).length; } },
       { k: 'topik', l: 'Aktiviti / topik', type: 'textarea', req: 1, full: 1, ph: 'Contoh: Suloh m/s 12-14, bacaan surah Al-Fil, adab makan' },
@@ -1234,6 +1246,7 @@ function borangLaporan(tempatId, tarikhKelas) {
     ],
     ubah: function (v) {
       if (FORM._tid === v.tempatId) { kiraHadirAdmin(); return; }
+      if (FORM._tid !== undefined) { var gs = document.getElementById('f_guru'); if (gs) gs.value = guruTempat(v.tempatId); }
       FORM._tid = v.tempatId;
       var box = document.getElementById('f_senaraiHadir'); if (!box) return;
       var a = laporanAkhir(v.tempatId);
