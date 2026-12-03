@@ -932,6 +932,7 @@ var SIM = {
     return { ok: true, id: x.id, mesej: x.id + (baru ? ' ditambah' : ' dikemas kini') };
   },
   simpanLaporan: function (p) {
+    if (p.hadirId) { S.D.kehadiran = S.D.kehadiran || []; p.lihatId.forEach(function (id) { S.D.kehadiran.push({ tarikh: p.tarikh, tempatId: p.tempatId, pelajarId: id, status: p.hadirId.indexOf(id) > -1 ? 'Hadir' : 'Tidak hadir' }); }); }
     S.D.laporan.push({ tarikh: p.tarikh, tempatId: p.tempatId, tempatNama: (TMAP[p.tempatId] || {}).nama, guru: p.guru, hadir: +p.hadir, topik: p.topik, isu: p.isu, oleh: S.D.user.nama });
     return { ok: true, id: p.tempatId, mesej: 'Laporan kelas disimpan' };
   },
@@ -1075,6 +1076,10 @@ function bukaBorang(cfg) {
 function medan(f, val) {
   if (val == null || val === '') val = f.def != null ? f.def : '';
   var id = 'f_' + f.k, cls = 'fld' + (f.full ? ' full' : '');
+  if (f.type === 'hadir') {
+    return '<div class="' + cls + '" data-fk="' + f.k + '"><span>' + esc(f.l) + '</span><div id="' + id + '" class="lhd"></div>' +
+      (f.help ? '<small>' + esc(f.help) + '</small>' : '') + '</div>';
+  }
   if (f.type === 'checkbox') {
     return '<label class="' + cls + ' fchk" data-fk="' + f.k + '"><input type="checkbox" id="' + id + '"' + (val ? ' checked' : '') + '> <span>' + esc(f.l) + '</span></label>';
   }
@@ -1100,13 +1105,16 @@ function nilaiBorang() {
   var v = {};
   (FORM.fields || []).forEach(function (f) {
     var el = document.getElementById('f_' + f.k);
-    if (el) v[f.k] = f.type === 'checkbox' ? el.checked : el.value.trim();
+    if (!el) return;
+    if (f.type === 'hadir') v[f.k] = [].map.call(el.querySelectorAll('input[data-lhd]:checked'), function (c) { return c.getAttribute('data-lhd'); });
+    else v[f.k] = f.type === 'checkbox' ? el.checked : el.value.trim();
   });
   return v;
 }
 function kemasKiniPapar() {
   if (!FORM.fields) return;
   var v = nilaiBorang();
+  if (FORM.ubah) { FORM.ubah(v); v = nilaiBorang(); }
   FORM.fields.forEach(function (f) {
     if (!f.show) return;
     var el = document.querySelector('[data-fk="' + f.k + '"]');
@@ -1184,21 +1192,64 @@ function borangPelajar(p, tempatId) {
 }
 
 /* ---------- borang: laporan kelas ---------- */
+/* Admin boleh isi laporan bagi pihak guru: kehadiran ditanda ikut nama pelajar Aktif (sama seperti app guru). */
+function pelajarKelas(tid) {
+  return (S.D.pelajar || []).filter(function (p) { return tid && p.tempatId === tid && p.status === 'Aktif'; })
+    .sort(function (a, b) { return String(a.nama).localeCompare(String(b.nama)); });
+}
+function blokHadirAdmin(tid) {
+  var L = pelajarKelas(tid);
+  if (!tid) return '<div class="empty">Pilih tempat dahulu untuk lihat senarai pelajar.</div>';
+  if (!L.length) return '<div class="empty">Tiada pelajar Aktif dalam rekod tempat ini. Isi bilangan hadir di bawah.</div>';
+  return '<div class="lhd-bar"><b data-lhd-n>' + L.length + '/' + L.length + ' hadir</b><button type="button" class="btn sm" data-act="lhd-semua" data-v="1">Semua hadir</button>' +
+    '<button type="button" class="btn sm" data-act="lhd-semua" data-v="0">Kosongkan</button></div>' +
+    '<div class="lhd-list">' + L.map(function (p) {
+      return '<label class="lhd-p"><input type="checkbox" data-lhd="' + esc(p.id) + '" checked> <span>' + esc(cap(p.nama)) + '</span></label>';
+    }).join('') + '</div><small>Buang tanda pada pelajar yang <b>tidak hadir</b>.</small>';
+}
+function kiraHadirAdmin() {
+  var box = document.getElementById('f_senaraiHadir'); if (!box) return;
+  var n = box.querySelectorAll('input[data-lhd]:checked').length, all = box.querySelectorAll('input[data-lhd]').length, b = box.querySelector('[data-lhd-n]');
+  if (b) b.textContent = n + '/' + all + ' hadir';
+}
+function laporanAkhir(tid) {
+  var L = (S.D.laporan || []).filter(function (l) { return l.tempatId === tid; });
+  L.sort(function (a, b) { return a.tarikh < b.tarikh ? 1 : a.tarikh > b.tarikh ? -1 : 0; });
+  return L[0];
+}
 function borangLaporan(tempatId, tarikhKelas) {
   var D = S.D, t = TMAP[tempatId] || {};
   var opts = D.tempat.filter(function (x) { return bolehLaporan(x.id) && x.status !== 'Tutup'; }).map(function (x) { return { v: x.id, l: x.id + ' · ' + x.nama }; });
   bukaBorang({
-    tajuk: 'Laporan kelas', sub: 'Diisi selepas setiap sesi kelas.', fn: 'simpanLaporan', butang: 'Simpan laporan',
+    tajuk: 'Laporan kelas', sub: 'Diisi selepas setiap sesi kelas, atau oleh admin bagi pihak guru yang tak hantar.', fn: 'simpanLaporan', butang: 'Simpan laporan',
     nilai: { tarikh: tarikhKelas || isoHari(), tempatId: tempatId || '', guru: t.guru || '' },
     fields: [
       { k: 'tarikh', l: 'Tarikh kelas', type: 'date', req: 1, max: isoHari() },
       { k: 'tempatId', l: 'Tempat', type: 'select', req: 1, opts: opts },
-      { k: 'guru', l: 'Guru', list: uniq(D.tempat.map(function (x) { return x.guru; }).concat((D.guru || []).filter(function (g) { return ['Aktif', 'Latihan', 'Simpanan'].indexOf(g.status) > -1; }).map(function (g) { return (g.gelaran ? g.gelaran + ' ' : '') + g.nama; }))) },
-      { k: 'hadir', l: 'Bilangan hadir', type: 'number', req: 1, min: 0, max: 200 },
+      { k: 'guru', l: 'Guru yang mengajar', list: uniq(D.tempat.map(function (x) { return x.guru; }).concat((D.guru || []).filter(function (g) { return ['Aktif', 'Latihan', 'Simpanan'].indexOf(g.status) > -1; }).map(function (g) { return (g.gelaran ? g.gelaran + ' ' : '') + g.nama; }))) },
+      { k: 'senaraiHadir', l: 'Kehadiran pelajar', type: 'hadir', full: 1 },
+      { k: 'hadir', l: 'Bilangan hadir', type: 'number', req: 1, min: 0, max: 200, show: function (v) { return !pelajarKelas(v.tempatId).length; } },
       { k: 'topik', l: 'Aktiviti / topik', type: 'textarea', req: 1, full: 1, ph: 'Contoh: Suloh m/s 12-14, bacaan surah Al-Fil, adab makan' },
       { k: 'isu', l: 'Isu atau perhatian', type: 'textarea', full: 1, ph: 'Contoh: 3 pelajar tak hadir 2 minggu berturut' }
     ],
-    semak: function (v) { if (v.tarikh > isoHari()) return 'Tarikh kelas tidak boleh pada masa depan.'; return ''; }
+    ubah: function (v) {
+      if (FORM._tid === v.tempatId) { kiraHadirAdmin(); return; }
+      FORM._tid = v.tempatId;
+      var box = document.getElementById('f_senaraiHadir'); if (!box) return;
+      var a = laporanAkhir(v.tempatId);
+      box.innerHTML = (a ? '<div class="lhd-akhir">Kelas terakhir dilaporkan: <b>' + esc(fmtV(a.tarikh)) + '</b>' + (a.guru ? ' · ' + esc(a.guru) : '') + ' · ' + esc(a.hadir) + ' hadir' + (a.topik ? '<br>' + esc(a.topik) : '') + '</div>' : '') + blokHadirAdmin(v.tempatId);
+      kiraHadirAdmin();
+    },
+    semak: function (v) {
+      if (v.tarikh > isoHari()) return 'Tarikh kelas tidak boleh pada masa depan.';
+      if ((D.laporan || []).some(function (l) { return l.tempatId === v.tempatId && l.tarikh === v.tarikh; })) return 'Laporan untuk tempat ini pada tarikh itu dah ada.';
+      return '';
+    },
+    pre: function (v) {
+      var L = pelajarKelas(v.tempatId), out = { tarikh: v.tarikh, tempatId: v.tempatId, guru: v.guru, topik: v.topik, isu: v.isu, hadir: v.hadir };
+      if (L.length) { out.hadirId = v.senaraiHadir || []; out.lihatId = L.map(function (p) { return p.id; }); out.hadir = out.hadirId.length; }
+      return out;
+    }
   });
 }
 
@@ -1423,6 +1474,7 @@ function aksiFasa2(a, el) {
     case 'edit-pelajar': borangPelajar(cariP()); return true;
     case 'log-pelajar': borangLog(id, 'Ibu bapa'); return true;
     case 'laporan-baru': borangLaporan(S.tempatAktif); return true;
+    case 'lhd-semua': var bx = document.getElementById('f_senaraiHadir'); if (bx) { bx.querySelectorAll('input[data-lhd]').forEach(function (c) { c.checked = el.getAttribute('data-v') === '1'; }); kiraHadirAdmin(); } return true;
     case 'ql-simpan': simpanLogRingkas(); return true;
     case 'guru-baru': borangGuru(); return true;
     case 'edit-guru': borangGuru((S.D.guru || []).filter(function (g) { return g.id === id; })[0]); return true;

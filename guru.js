@@ -13,6 +13,18 @@ function pad(n) { return (n < 10 ? '0' : '') + n; }
 function fmt(s) { var d = tk(s); return d ? pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() : s; }
 function tempat(id) { return D.tempat.filter(function (t) { return t.id === id; })[0]; }
 function $(id) { return document.getElementById(id); }
+function lepas(s) {
+  var a = tk(s), b = tk(D.hariIni); if (!a || !b) return '';
+  var n = Math.round((b - a) / 86400000);
+  return n <= 0 ? 'hari ini' : n === 1 ? 'semalam' : n + ' hari lepas';
+}
+// Ringkasan laporan terakhir satu tempat (tarikh, guru, hadir, topik). Tiada data pelajar.
+function akhirTeks(a) {
+  var d = tk(a.tarikh);
+  return '<b>' + esc(fmt(a.tarikh)) + '</b>' + (d ? ' (' + HARI[d.getDay()] + ', ' + esc(lepas(a.tarikh)) + ')' : '') +
+    (a.guru ? ' · ' + esc(a.guru) : '') + (a.hadir !== '' && a.hadir != null ? ' · ' + esc(a.hadir) + ' hadir' : '') +
+    (a.topik ? '<div class="s">' + esc(a.topik) + '</div>' : '');
+}
 function cap(s) { return String(s || '').toLowerCase().replace(/(^|\s|-)\S/g, function (c) { return c.toUpperCase(); }); }
 
 function panggil(fn, args, ok, gagal) {
@@ -78,6 +90,12 @@ function render() {
       }).join('') + '</div>' + (tunggu.length > 5 ? '<div class="help" style="margin-top:8px">+' + (tunggu.length - 5) + ' lagi kelas lama belum dilaporkan.</div>' : '') + '</div></div>';
   }
   var saya = D.tempat.filter(function (t) { return t.saya; }), lain = D.tempat.filter(function (t) { return !t.saya; });
+  if (saya.length) {
+    h += '<div class="card"><div class="card-h"><h2>Kelas terakhir dijalankan</h2></div><div class="card-b"><ul class="lap akhir">' + saya.map(function (t) {
+      return '<li><div class="h">' + esc(t.nama) + (t.hariMasa ? '<span>' + esc(t.hariMasa) + '</span>' : '') + '</div><div class="ak">' +
+        (t.akhir ? akhirTeks(t.akhir) : '<span class="empty">Belum ada laporan untuk tempat ini.</span>') + '</div></li>';
+    }).join('') + '</ul></div></div>';
+  }
   var opt = function (t) { return '<option value="' + esc(t.id) + '"' + (F.tempatId === t.id ? ' selected' : '') + '>' + esc(t.nama + (t.hariMasa ? ' (' + t.hariMasa + ')' : '')) + '</option>'; };
   var t0 = tempat(F.tempatId), ganti = t0 && F.guru && padanGuru(t0.guru) !== F.guru;
 
@@ -87,6 +105,7 @@ function render() {
     '<div class="fld"><label for="f_tempat">2. Tempat kelas</label><select id="f_tempat" required><option value="">Pilih tempat</option>' +
     (saya.length ? '<optgroup label="Kelas saya">' + saya.map(opt).join('') + '</optgroup>' : '') +
     (lain.length ? '<optgroup label="Tempat lain (ganti guru)">' + lain.map(opt).join('') + '</optgroup>' : '') + '</select>' +
+    (t0 && t0.akhir ? '<div class="help akhir-f">Kelas terakhir di sini: ' + akhirTeks(t0.akhir) + '</div>' : (t0 ? '<div class="help">Belum ada laporan untuk tempat ini.</div>' : '')) +
     (ganti ? '<div class="help tag">Ganti guru: kelas ini biasanya diajar oleh ' + esc(t0.guru || 'guru lain') + '.</div>' : '') + '</div>' +
     '<div class="fld"><label for="f_tarikh">3. Tarikh kelas</label><input type="date" id="f_tarikh" required max="' + esc(D.hariIni) + '" value="' + esc(F.tarikh || D.hariIni) + '"></div>' +
     '<div class="fld"><label>Kehadiran pelajar</label>' + blokHadir() + '</div>' +
@@ -97,7 +116,7 @@ function render() {
 
   h += '<div class="card"><div class="card-h"><h2>Laporan terkini kelas anda</h2></div><div class="card-b">' + (D.laporan.length ? '<ul class="lap">' + D.laporan.slice(0, 5).map(function (l) {
     var t = tempat(l.tempatId) || {};
-    return '<li><div class="h">' + esc(fmt(l.tarikh)) + ' · ' + esc(t.nama || l.tempatId) + '<span>' + esc(l.hadir) + ' hadir</span></div><div class="s">' + esc(l.topik) + (l.isu ? ' · Isu: ' + esc(l.isu) : '') + '</div></li>';
+    return '<li><div class="h">' + esc(fmt(l.tarikh)) + ' · ' + esc(t.nama || l.tempatId) + '<span>' + esc(l.hadir) + ' hadir</span></div><div class="s">' + (l.guru ? esc(l.guru) + ' · ' : '') + esc(l.topik) + (l.isu ? ' · Isu: ' + esc(l.isu) : '') + '</div></li>';
   }).join('') + '</ul>' : '<div class="empty">Belum ada laporan.</div>') + '</div></div>';
   h += '<div class="foot">Link ini peribadi untuk anda. Jangan kongsi dengan orang lain.</div>';
   app.innerHTML = h;
