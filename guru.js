@@ -195,6 +195,7 @@ document.addEventListener('submit', function (e) {
   e.preventDefault();
   simpanBorang();
   var L = PEL[F.tempatId];
+  if (L === 'muat' || !L) { $('ferr').innerHTML = '<div class="err">Tunggu senarai pelajar dimuat, kemudian tekan Hantar sekali lagi.</div>'; return; }
   var p = { guru: F.guru, tempatId: F.tempatId, tarikh: F.tarikh, topik: F.topik.trim(), isu: F.isu.trim(),
     hadirId: L && L.length ? L.filter(function (x) { return F.hadir[x.id]; }).map(function (x) { return x.id; }) : [], hadir: F.bil,
     lihatId: L && L.map ? L.map(function (x) { return x.id; }) : [] };
