@@ -936,6 +936,18 @@ var SIM = {
     S.D.laporan.push({ tarikh: p.tarikh, tempatId: p.tempatId, tempatNama: (TMAP[p.tempatId] || {}).nama, guru: p.guru, hadir: +p.hadir, topik: p.topik, isu: p.isu, oleh: S.D.user.nama });
     return { ok: true, id: p.tempatId, mesej: 'Laporan kelas disimpan' };
   },
+  tandaTiadaKelas: function (p) {
+    if ((S.D.laporan || []).some(function (l) { return l.tempatId === p.tempatId && l.tarikh === p.tarikh; })) throw new Error('Laporan kelas untuk tarikh ini dah ada, jadi tak boleh tanda tiada kelas.');
+    S.D.tiadaKelas = (S.D.tiadaKelas || []).filter(function (k) { return !(k.tempatId === p.tempatId && k.tarikh === p.tarikh); });
+    S.D.tiadaKelas.push({ tempatId: p.tempatId, tarikh: p.tarikh, sebab: p.sebab, catatan: p.catatan || '', oleh: S.D.user.nama });
+    simLog('Tempat', p.tempatId, 'Tiada kelas ' + fmtV(p.tarikh) + ' (' + p.sebab + ')');
+    return { ok: true, id: p.tempatId, mesej: ((TMAP[p.tempatId] || {}).nama || p.tempatId) + ' ' + fmtV(p.tarikh) + ' ditanda tiada kelas' };
+  },
+  buangTiadaKelas: function (p) {
+    S.D.tiadaKelas = (S.D.tiadaKelas || []).filter(function (k) { return !(k.tempatId === p.tempatId && k.tarikh === p.tarikh); });
+    simLog('Tempat', p.tempatId, 'Tanda tiada kelas ' + fmtV(p.tarikh) + ' dibuang');
+    return { ok: true, id: p.tempatId, mesej: 'Sesi ' + fmtV(p.tarikh) + ' kembali dijadual' };
+  },
   kemaskiniLaporan: function (p) {
     var l = (S.D.laporan || []).filter(function (x) { return x.tempatId === p.tempatId && x.tarikh === p.tarikh; })[0];
     if (!l) throw new Error('Laporan ini tak dijumpai. Muat semula CRM.');
@@ -1092,6 +1104,7 @@ function medan(f, val) {
     return '<div class="' + cls + '" data-fk="' + f.k + '"><span>' + esc(f.l) + '</span><div id="' + id + '" class="lhd"></div>' +
       (f.help ? '<small>' + esc(f.help) + '</small>' : '') + '</div>';
   }
+  if (f.type === 'nota') return '<div class="' + cls + '" data-fk="' + f.k + '"><div class="hint" style="margin:0">' + f.html + '</div></div>';
   if (f.type === 'checkbox') {
     return '<label class="' + cls + ' fchk" data-fk="' + f.k + '"><input type="checkbox" id="' + id + '"' + (val ? ' checked' : '') + '> <span>' + esc(f.l) + '</span></label>';
   }
@@ -1297,6 +1310,25 @@ function borangEditLaporan(tempatId, tarikhKelas) {
     ],
     pre: function (v) { return { tempatId: tempatId, tarikh: tarikhKelas, guruLama: l.guru, guru: v.guru, topik: v.topik, isu: v.isu }; }
   });
+}
+
+/* ---------- borang: sesi tiada kelas (cuti / tangguh) ---------- */
+function borangTiadaKelas(tempatId, tarikhKelas) {
+  var t = TMAP[tempatId] || {}, k = tiadaKelas(tempatId, tarikhKelas);
+  bukaBorang({
+    tajuk: 'Sesi tanpa laporan', sub: (t.nama || tempatId) + ' · ' + fmtV(tarikhKelas) + (t.guru ? ' · ' + t.guru : ''), fn: 'tandaTiadaKelas', butang: 'Tanda tiada kelas',
+    nilai: { sebab: (k && k.sebab) || 'Kelas ditangguh', catatan: (k && k.catatan) || '' },
+    fields: [
+      { k: 'pilihan', l: '', type: 'nota', full: 1, html: 'Kelas berjalan tapi guru belum hantar? <button type="button" class="btn sm" data-act="lap-isi" data-t="' + esc(tempatId) + '" data-d="' + esc(tarikhKelas) + '">Isi laporan bagi pihak guru</button>' },
+      { k: 'sebab', l: 'Kelas tak berjalan sebab', type: 'select', req: 1, kosong: false, opts: ['Kelas ditangguh', 'Cuti', 'Lain-lain'], full: 1 },
+      { k: 'catatan', l: 'Catatan', full: 1, ph: 'Contoh: surau ada majlis, ganti 15/11' }
+    ],
+    pre: function (v) { return { tempatId: tempatId, tarikh: tarikhKelas, sebab: v.sebab, catatan: v.catatan }; }
+  });
+}
+function chipSesiTiada(tid, d) {
+  var iso = isoHari(d);
+  return '<span class="chip c-r' + (bolehTulis() ? ' click" data-act="tk-tanda" data-t="' + esc(tid) + '" data-d="' + iso + '" role="button" tabindex="0" title="Klik: isi laporan atau tanda tiada kelas' : '') + '" style="margin:1px 3px 1px 0">' + hbPendek(d) + '</span>';
 }
 
 /* ---------- borang: log ---------- */
@@ -1676,8 +1708,17 @@ function kadRekodMengajar() {
     h += '<div class="card"><div class="card-h"><h3>Sesi dijadual tanpa laporan</h3><span class="sub">' + R.tiada.length + ' sesi · belum dikira untuk mana-mana guru</span></div><div class="tw"><table><thead><tr><th>Tempat</th><th>Guru tetap</th><th>Tarikh tiada laporan</th></tr></thead><tbody>' +
       Object.keys(kump).map(function (id) { var x = kump[id];
         return '<tr class="click" data-profil="' + esc(id) + '"><td><span class="nm">' + esc(x.t.nama) + '</span><div class="m">' + esc(id + ' · ' + (x.t.hariMasa || '')) + '</div></td><td>' + esc(x.t.guru || '–') + '</td><td>' +
-          x.d.map(function (d) { return '<span class="chip c-r" style="margin:1px 3px 1px 0">' + hbPendek(d) + '</span>'; }).join('') + '</td></tr>'; }).join('') +
-      '</tbody></table></div><div class="card-b"><div class="m" style="font-size:12px">Sama ada kelas tak berjalan (cuti) atau guru belum hantar laporan. Minta guru hantar laporan supaya sesi itu dikira.</div></div></div>';
+          x.d.map(function (d) { return chipSesiTiada(id, d); }).join('') + '</td></tr>'; }).join('') +
+      '</tbody></table></div><div class="card-b"><div class="m" style="font-size:12px">Sama ada kelas tak berjalan (cuti) atau guru belum hantar laporan. Minta guru hantar laporan supaya sesi itu dikira.' +
+      (bolehTulis() ? ' Klik tarikh untuk isi laporan bagi pihak guru, atau tanda <b>tiada kelas</b> jika kelas cuti / ditangguh. Kelas belum mula? Isi Tarikh mula kelas dalam Edit tempat.' : '') + '</div></div></div>';
+  }
+  var tb2 = tarikhBulan(b), TK = tb2 ? (S.D.tiadaKelas || []).filter(function (k) { var d = tarikh(k.tarikh); return d && d.getFullYear() === tb2.y && d.getMonth() === tb2.m; }) : [];
+  if (TK.length) {
+    h += '<div class="card" style="margin-top:14px"><div class="card-h"><h3>Sesi tiada kelas</h3><span class="sub">' + TK.length + ' sesi · tak dikira laporan lewat atau elaun</span></div><div class="tw"><table><thead><tr><th>Tempat</th><th>Tarikh</th><th>Sebab</th><th>Ditanda oleh</th><th></th></tr></thead><tbody>' +
+      TK.map(function (k) { var t = TMAP[k.tempatId] || {};
+        return '<tr><td><span class="nm">' + esc(t.nama || k.tempatId) + '</span><div class="m">' + esc(k.tempatId) + '</div></td><td>' + esc(fmtV(k.tarikh)) + '</td><td>' + esc(k.sebab) + (k.catatan ? '<div class="m">' + esc(k.catatan) + '</div>' : '') + '</td><td>' + esc(k.oleh || '–') + '</td>' +
+          '<td class="n">' + (bolehTulis() ? '<button class="btn sm" data-act="tk-buang" data-t="' + esc(k.tempatId) + '" data-d="' + esc(String(k.tarikh).slice(0, 10)) + '">Buang tanda</button>' : '') + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div>';
   }
   return h;
 }
@@ -2633,7 +2674,16 @@ var RUTIN_K = [
 ];
 function kunciBulan(y, m) { return 'Yuran ' + BLN[m] + ' ' + y; }
 function masaKelas(t, hn) { return String(t.hariMasa || '').replace(new RegExp(hn, 'i'), '').trim(); }
+// Sesi yang admin tanda tiada kelas (cuti / tangguh). Peta dibina semula bila data baru dimuat.
+var TK_D = null, TK_MAP = {};
+function petaTiadaKelas() {
+  var L = S.D.tiadaKelas || [];
+  if (TK_D !== L) { TK_D = L; TK_MAP = {}; L.forEach(function (k) { TK_MAP[k.tempatId + '|' + String(k.tarikh).slice(0, 10)] = k; }); }
+  return TK_MAP;
+}
+function tiadaKelas(tid, d) { return petaTiadaKelas()[tid + '|' + (typeof d === 'string' ? d.slice(0, 10) : isoHari(d))]; }
 function adaKelas(t, d) {
+  if (tiadaKelas(t.id, d)) return false;
   if (JALAN.indexOf(t.status) < 0) return false;
   var hm = String(t.hariMasa || ''), hn = HARI[d.getDay()];
   if (!new RegExp('\\b' + hn + '\\b', 'i').test(hm)) return false;
@@ -3042,6 +3092,11 @@ function teksLaporan() {
 function aksiFasa4(a, el) {
   switch (a) {
     case 'lap-isi': borangLaporan(el.getAttribute('data-t') || '', el.getAttribute('data-d') || ''); return true;
+    case 'tk-tanda': if (bolehTulis()) borangTiadaKelas(el.getAttribute('data-t') || '', el.getAttribute('data-d') || ''); return true;
+    case 'tk-buang': var tkT = el.getAttribute('data-t'), tkD = el.getAttribute('data-d');
+      sahkan('Buang tanda tiada kelas?', ((TMAP[tkT] || {}).nama || tkT) + ' ' + fmtV(tkD) + ' akan kembali dikira sebagai sesi dijadual (perlu laporan).', function () {
+        hantar('buangTiadaKelas', { tempatId: tkT, tarikh: tkD }, function (res) { toast(res.mesej); });
+      }); return true;
     case 'lap-edit': if (bolehTulis()) borangEditLaporan(el.getAttribute('data-t') || '', el.getAttribute('data-d') || ''); return true;
     case 'lap-salin': modalTeks('Laporan ' + label(S.bulan), teksLaporan()); return true;
     case 'kt-mod': KT.mod = el.getAttribute('data-m'); KT.pilih = ''; renderLaporan(); return true;
@@ -3364,8 +3419,8 @@ function renderKehadiran() {
   if (lewat.length) {
     h += '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>Laporan belum diterima</h3><span class="sub">dikira lewat bermula hari selepas kelas</span></div><div class="card-b"><ul class="todo">' +
       lewat.map(function (x) {
-        return '<li><span class="dot r"></span><div><div class="t">' + esc(x.t.nama) + ' · ' + x.tarikh.length + ' kelas</div><div class="d">' + esc((x.t.guru || 'guru belum direkod') + ' · ' +
-          x.tarikh.slice(-4).map(fmt).join(', ') + (x.tarikh.length > 4 ? ' …' : '')) + '</div></div><div class="x">' + butangWaGuru(x) + '</div></li>';
+        return '<li><span class="dot r"></span><div><div class="t">' + esc(x.t.nama) + ' · ' + x.tarikh.length + ' kelas</div><div class="d">' + esc(x.t.guru || 'guru belum direkod') + ' · ' +
+          x.tarikh.slice(-4).map(function (d) { return chipSesiTiada(x.t.id, d); }).join('') + (x.tarikh.length > 4 ? ' …' : '') + '</div></div><div class="x">' + butangWaGuru(x) + '</div></li>';
       }).join('') + '</ul></div></div>';
   }
 
