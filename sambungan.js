@@ -29,6 +29,7 @@
     tukarStatusTempat: 'tukar_status_tempat',
     simpanPelajar: 'simpan_pelajar',
     simpanLaporan: 'simpan_laporan',
+    kemaskiniLaporan: 'kemaskini_laporan',
     tambahLog: 'tambah_log',
     // Fasa 2c: Guru, Penaja, Bayaran Masjid (link laporan guru tunggu Fasa 3)
     simpanGuru: 'simpan_guru',
