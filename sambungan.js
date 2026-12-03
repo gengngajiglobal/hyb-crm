@@ -30,6 +30,8 @@
     simpanPelajar: 'simpan_pelajar',
     simpanLaporan: 'simpan_laporan',
     kemaskiniLaporan: 'kemaskini_laporan',
+    tandaTiadaKelas: 'tanda_tiada_kelas',
+    buangTiadaKelas: 'buang_tiada_kelas',
     tambahLog: 'tambah_log',
     // Fasa 2c: Guru, Penaja, Bayaran Masjid (link laporan guru tunggu Fasa 3)
     simpanGuru: 'simpan_guru',
