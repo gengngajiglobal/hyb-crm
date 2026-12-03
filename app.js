@@ -1024,6 +1024,10 @@ var SIM = {
     simLog('Guru', p.id, 'Link laporan guru dijana (link lama, jika ada, dibatalkan)');
     return { ok: true, mesej: 'Link laporan untuk ' + p.id + ' dijana', kod: kod, link: 'https://script.google.com/macros/s/CONTOH-APP-GURU/exec?k=' + kod };
   },
+  resetPinGuru: function (p) {
+    simLog('Guru', p.id, 'PIN App Laporan Guru direset (guru set PIN baru bila log masuk)');
+    return { ok: true, mesej: 'PIN ' + p.id + ' direset. Guru set PIN baru bila log masuk.' };
+  },
   batalLinkGuru: function (p) {
     if (S.D.aksesGuru) delete S.D.aksesGuru[p.id];
     simLog('Guru', p.id, 'Link laporan guru dibatalkan');
@@ -1665,6 +1669,7 @@ function renderGuru() {
 
   var h = '<div class="top"><div><div class="eyebrow">' + eyebrow() + '</div><h1>Guru <em>HYB</em></h1></div><div class="top-r">' +
     (tulis ? '<button class="btn pri" data-act="guru-baru">' + ICON.plus + 'Guru / calon baharu</button>' : '') +
+    (bolehLink() ? '<button class="btn" data-act="link-semua">Link App Guru</button>' : '') +
     '<button class="btn" data-act="muat">' + ICON.refresh + 'Muat semula</button></div></div>';
   h += '<div class="grid kpis k4">' +
     '<div class="card kpi"><div class="l">Guru aktif</div><div class="v">' + aktif.length + '</div><div class="s">mengajar di ' + aktif.reduce(function (a, g) { return a + g.tempat.length; }, 0) + ' tempat</div></div>' +
@@ -1687,13 +1692,13 @@ function renderGuru() {
       var la = tarikh(g.laporanAkhir), lama = la ? hariBeza(today(), la) : null;
       var ak = g.id && (D.aksesGuru || {})[g.id];
       h += '<tr><td><span class="nm">' + esc((g.gelaran ? g.gelaran + ' ' : '') + g.nama) + '</span><div class="m">' + esc(g.id || 'belum didaftar') + (g.kawasan ? ' · ' + esc(g.kawasan) : '') + '</div>' +
-        (ak ? '<span class="chip c-g" title="Link laporan dijana ' + esc(fmtV(String(ak.dicipta).slice(0, 10))) + '" style="margin-top:3px">Link laporan aktif</span>' : '') + '</td>' +
+        (ak ? '<span class="chip c-g" title="Link peribadi lama dijana ' + esc(fmtV(String(ak.dicipta).slice(0, 10))) + '" style="margin-top:3px">Link lama aktif</span>' : '') + '</td>' +
         '<td>' + chip(g.status, CHIP_GURU[g.status]) + '</td>' +
         '<td>' + (g.tempat.length ? g.tempat.map(function (t) { return '<button class="chip c-b chip-btn" data-profil="' + esc(t.id) + '">' + esc(t.id.replace('HYB-', '') + ' · ' + t.nama) + (t.hariMasa ? ' · ' + esc(t.hariMasa) : '') + '</button>'; }).join(' ') : '<span class="m">–</span>') + '</td>' +
         '<td class="n">' + (g.pelajar || '–') + '</td>' +
         '<td>' + (la ? esc(fmt(la)) + (lama > 10 ? ' ' + chip(lama + ' hari lepas', 'c-y') : '') : (g.tempat.length ? '<span class="m">belum ada</span>' : '<span class="m">–</span>')) + '</td>' +
         '<td>' + (g.tel ? esc(g.tel) + (w ? ' <a class="btn sm wa" href="' + esc(w) + '" target="_blank" rel="noopener">' + ICON.wa + '</a>' : '') : '<span class="m">–</span>') + '</td>' +
-        '<td style="white-space:nowrap">' + (bolehLink() && g.daftar && ['Aktif', 'Latihan', 'Simpanan'].indexOf(g.status) > -1 ? '<button class="btn sm" data-act="link-guru" data-id="' + esc(g.id) + '">Link laporan</button> ' : '') +
+        '<td style="white-space:nowrap">' + (bolehLink() && g.daftar && ['Aktif', 'Latihan', 'Simpanan'].indexOf(g.status) > -1 ? '<button class="btn sm" data-act="link-guru" data-id="' + esc(g.id) + '">Akses laporan</button> ' : '') +
           (tulis ? (g.daftar ? '<button class="btn sm" data-act="edit-guru" data-id="' + esc(g.id) + '">' + ICON.edit + 'Edit</button>'
           : '<button class="btn sm pri" data-act="daftar-guru" data-nama="' + esc(g.nama) + '">Daftar</button>') : '') + '</td></tr>';
     });
@@ -2362,38 +2367,58 @@ function kadTindakan(L) {
 }
 
 
-/* ---------- Link laporan guru (app guru berasingan) ---------- */
+/* ---------- Akses App Laporan Guru: satu link untuk semua guru, log masuk no. telefon + PIN ---------- */
 function bolehLink() { return ['Manager', 'Ketua', 'Staf'].indexOf(S.D.user.peranan) > -1; }
 function cariGuru(id) { return (S.D.guru || []).filter(function (g) { return g.id === id; })[0]; }
+var URL_GURU_LALAI = 'https://gengngajiglobal.github.io/hyb-crm/guru.html';
+// Status PIN & sesi dibaca terus dari Supabase (tiada dalam crm_data). Preview: data kosong.
+function statusPin(ok) {
+  if (!window.HYB_SB) { ok({ url: '', pin: {}, sesi: {} }); return; }
+  HYB_SB.rpc('status_pin_guru').then(function (r) { ok(r.error ? { url: '', pin: {}, sesi: {}, ralat: r.error.message } : r.data); }, function () { ok({ url: '', pin: {}, sesi: {}, ralat: 'Tiada sambungan.' }); });
+}
+function msgAppGuru(url, nm) {
+  return 'Assalamualaikum' + (nm ? ' ' + nm : ' semua guru HYB') + '. Ini link untuk hantar laporan kelas HYB selepas setiap kelas:\n' + url +
+    '\n\nCara masuk: taip no. telefon anda (yang didaftar dengan HYB). Kali pertama, pilih sendiri PIN 4 digit dan ingat PIN tu. Lepas tu telefon akan ingat anda.\nJangan kongsi PIN dengan orang lain. Lupa PIN? Maklumkan admin HYB untuk reset.';
+}
+function modalLinkSemua() {
+  statusPin(function (st) {
+    var url = st.url || URL_GURU_LALAI, msg = msgAppGuru(url);
+    $('#overlay').innerHTML = '<div class="scrim" data-close></div><div class="modal"><h3>Link App Laporan Guru</h3>' +
+      '<p style="margin:0 0 8px;color:var(--ink-2)">Satu link untuk <b>semua guru</b>. Boleh hantar dalam group WhatsApp guru. Guru log masuk dengan no. telefon dalam senarai guru + PIN 4 digit yang dia pilih sendiri. Guru tak nampak CRM, yuran atau data ibu bapa.</p>' +
+      '<textarea id="mtxt" readonly style="min-height:150px">' + esc(msg) + '</textarea>' +
+      '<p class="m" style="margin:8px 0 0">Pastikan no. telefon setiap guru betul dalam senarai guru (status Aktif, Latihan atau Simpanan). Satu no. telefon untuk satu guru sahaja.</p>' +
+      '<div class="row"><button class="btn" data-close>Tutup</button><button class="btn pri" data-act="copy-modal">' + ICON.copy + 'Salin mesej</button></div></div>';
+  });
+}
 function modalLinkGuru(id) {
   var g = cariGuru(id); if (!g) return;
-  var ak = (S.D.aksesGuru || {})[id], nm = (g.gelaran ? g.gelaran + ' ' : '') + g.nama;
-  $('#overlay').innerHTML = '<div class="scrim" data-close></div><div class="modal"><h3>Link laporan: ' + esc(nm) + '</h3>' +
-    '<p style="margin:0 0 10px;color:var(--ink-2)">Guru guna link peribadi ini untuk hantar laporan kelas dari telefon. Guru tak nampak CRM, yuran atau data ibu bapa. Laporan terus masuk tab Laporan Kelas.</p>' +
-    (ak ? '<div class="alert k" style="margin-bottom:10px">Link aktif sejak ' + esc(fmtV(String(ak.dicipta).slice(0, 10))) + ' (oleh ' + esc(ak.oleh || '–') + '). Jana semula akan batalkan link lama.</div>' : '') +
-    '<div class="row"><button class="btn" data-close>Tutup</button>' + (ak ? '<button class="btn" data-act="link-batal" data-id="' + esc(id) + '">Batalkan link</button>' : '') +
-    '<button class="btn pri" data-act="link-jana" data-id="' + esc(id) + '">' + (ak ? 'Jana link baru' : 'Jana link') + '</button></div></div>';
-}
-function paparLinkBaru(g, res) {
-  var nm = (g.gelaran ? g.gelaran + ' ' : '') + g.nama;
-  var msg = 'Assalamualaikum ' + nm + '. Ini link untuk hantar laporan kelas HYB selepas setiap kelas. Simpan (bookmark) link ini dan jangan kongsi dengan orang lain:\n' + (res.link || '');
-  var w = res.link ? waLink(g.tel, msg) : '';
-  $('#overlay').innerHTML = '<div class="scrim" data-close></div><div class="modal"><h3>Link untuk ' + esc(nm) + '</h3>' +
-    (res.link ? '<p style="margin:0 0 8px;color:var(--ink-2)">Link ini dipapar <b>sekali sahaja</b>. Hantar terus kepada guru. Kalau hilang, jana semula.</p><textarea id="mtxt" readonly style="min-height:90px">' + esc(msg) + '</textarea>'
-      : '<div class="alert y">URL app guru belum diisi. Dalam Apps Script: Project Settings > Script Properties, tambah URL_APP_GURU = link /exec app guru. Kemudian jana link sekali lagi. Kod yang dijana: <b>' + esc(res.kod) + '</b></div>') +
-    '<div class="row"><button class="btn" data-close>Tutup</button>' + (res.link ? '<button class="btn" data-act="copy-modal">' + ICON.copy + 'Salin mesej</button>' : '') +
-    (w ? '<a class="btn pri wa" href="' + esc(w) + '" target="_blank" rel="noopener">' + ICON.wa + 'Hantar WhatsApp</a>' : '') + '</div></div>';
+  statusPin(function (st) {
+    var ak = (S.D.aksesGuru || {})[id], nm = (g.gelaran ? g.gelaran + ' ' : '') + g.nama, pin = (st.pin || {})[id], ns = (st.sesi || {})[id] || 0;
+    var url = st.url || URL_GURU_LALAI, w = waLink(g.tel, msgAppGuru(url, nm));
+    $('#overlay').innerHTML = '<div class="scrim" data-close></div><div class="modal"><h3>Akses laporan: ' + esc(nm) + '</h3>' +
+      (st.ralat ? '<div class="alert y" style="margin-bottom:10px">Status PIN tak dapat dibaca: ' + esc(st.ralat) + '</div>' : '') +
+      '<p style="margin:0 0 10px;color:var(--ink-2)">Guru log masuk App Laporan Guru dengan no. telefon <b>' + esc(g.tel || 'belum diisi') + '</b> + PIN 4 digit.</p>' +
+      (!g.tel ? '<div class="alert y" style="margin-bottom:10px">No. telefon guru ini kosong. Isi dahulu (Edit) supaya guru boleh log masuk.</div>' : '') +
+      '<div class="alert ' + (pin ? 'k' : 'y') + '" style="margin-bottom:10px">' + (pin ? 'PIN diset pada ' + esc(fmtV(String(pin).slice(0, 10))) + (ns ? ' · log masuk di ' + ns + ' peranti' : '') + '.' : 'Guru belum log masuk / belum set PIN.') + '</div>' +
+      (ak ? '<div class="m" style="margin-bottom:10px">Link peribadi lama juga masih aktif (sejak ' + esc(fmtV(String(ak.dicipta).slice(0, 10))) + '). Batalkan kalau tak digunakan lagi.</div>' : '') +
+      '<div class="row"><button class="btn" data-close>Tutup</button>' +
+      (ak ? '<button class="btn" data-act="link-batal" data-id="' + esc(id) + '">Batalkan link lama</button>' : '') +
+      (pin || ns ? '<button class="btn" data-act="pin-reset" data-id="' + esc(id) + '">Reset PIN</button>' : '') +
+      (w ? '<a class="btn pri wa" href="' + esc(w) + '" target="_blank" rel="noopener">' + ICON.wa + 'Hantar link</a>' : '') + '</div></div>';
+  });
 }
 function aksiLinkGuru(a, el) {
   var id = el.getAttribute('data-id');
   if (a === 'link-guru') { modalLinkGuru(id); return true; }
-  if (a === 'link-jana') {
+  if (a === 'link-semua') { modalLinkSemua(); return true; }
+  if (a === 'pin-reset') {
+    if (!confirm('Reset PIN guru ini? Guru akan dilog keluar dari semua telefon dan perlu set PIN baru.')) return true;
     el.disabled = true;
-    hantar('janaLinkGuru', { id: id }, function (res) { toast(res.mesej); paparLinkBaru(cariGuru(id), res); }, function (m) { el.disabled = false; toast(m); });
+    hantar('resetPinGuru', { id: id }, function (res) { toast(res.mesej); modalLinkGuru(id); }, function (m) { el.disabled = false; toast(m); });
     return true;
   }
   if (a === 'link-batal') {
-    hantar('batalLinkGuru', { id: id }, function (res) { $('#overlay').innerHTML = ''; toast(res.mesej); });
+    hantar('batalLinkGuru', { id: id }, function (res) { toast(res.mesej); modalLinkGuru(id); });
     return true;
   }
   return false;
@@ -3312,7 +3337,7 @@ function renderKehadiran() {
   }
 
   if (!semua.length) {
-    h += '<div class="card"><div class="card-b"><div class="empty">Belum ada rekod kehadiran. Rekod masuk automatik setiap kali guru hantar laporan melalui app Laporan Guru (menu Guru &gt; Link laporan).</div></div></div>';
+    h += '<div class="card"><div class="card-b"><div class="empty">Belum ada rekod kehadiran. Rekod masuk automatik setiap kali guru hantar laporan melalui app Laporan Guru (menu Guru &gt; Link App Guru).</div></div></div>';
     $('#view').innerHTML = h; return;
   }
 

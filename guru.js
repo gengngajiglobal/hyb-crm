@@ -1,7 +1,13 @@
-/* Diambil dari apps-laporan-guru/Index.html. Kod link dibaca dari URL ?k= */
+/* Diambil dari apps-laporan-guru/Index.html.
+   Satu link untuk semua guru: guru log masuk dengan no. telefon + PIN, token sesi disimpan dalam telefon.
+   Link peribadi lama (?k=kod) masih diterima. */
 (function () { var k = (new URLSearchParams(location.search).get('k') || '').replace(/[^a-f0-9]/gi, '').slice(0, 64); document.body.setAttribute('data-k', k); })();
 (function () {
-var K = document.body.getAttribute('data-k') || (window.PREVIEW_GURU ? 'demo0000000000000000000000000000' : '');
+var SIMPAN = 'hyb_guru_sesi';
+function bacaSesi() { try { return (localStorage.getItem(SIMPAN) || '').replace(/[^a-f0-9]/gi, '').slice(0, 64); } catch (e) { return ''; } }
+function tulisSesi(k) { try { if (k) localStorage.setItem(SIMPAN, k); else localStorage.removeItem(SIMPAN); } catch (e) { /* storan disekat: guru log masuk setiap kali */ } }
+var DARI_LINK = !!document.body.getAttribute('data-k');
+var K = document.body.getAttribute('data-k') || bacaSesi() || (window.PREVIEW_GURU ? 'demo0000000000000000000000000000' : '');
 var D = null, SIAP = null, PEL = {};
 var F = { guru: '', tempatId: '', tarikh: '', hadir: {}, topik: '', isu: '', bil: '' };
 var HARI = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
@@ -118,7 +124,8 @@ function render() {
     var t = tempat(l.tempatId) || {};
     return '<li><div class="h">' + esc(fmt(l.tarikh)) + ' · ' + esc(t.nama || l.tempatId) + '<span>' + esc(l.hadir) + ' hadir</span></div><div class="s">' + (l.guru ? esc(l.guru) + ' · ' : '') + esc(l.topik) + (l.isu ? ' · Isu: ' + esc(l.isu) : '') + '</div></li>';
   }).join('') + '</ul>' : '<div class="empty">Belum ada laporan.</div>') + '</div></div>';
-  h += '<div class="foot">Link ini peribadi untuk anda. Jangan kongsi dengan orang lain.</div>';
+  h += '<div class="foot">' + (DARI_LINK ? 'Link ini peribadi untuk anda. Jangan kongsi dengan orang lain.' :
+    'Jangan kongsi PIN anda. Guna telefon orang lain? <button type="button" class="link-k" data-keluar>Log keluar</button>') + '</div>';
   app.innerHTML = h;
 }
 
@@ -146,6 +153,12 @@ function mula(tid, tarikh) {
 }
 
 document.addEventListener('click', function (e) {
+  if (e.target.closest('[data-keluar]')) {
+    var lama = K; K = ''; tulisSesi(''); D = null; SIAP = null; PEL = {};
+    panggil('keluarGuru', [lama], function () {}, function () {});
+    paparMasuk('Anda dah log keluar.');
+    return;
+  }
   var s = e.target.closest('[data-sesi]');
   if (s) {
     simpanBorang();
@@ -177,6 +190,7 @@ document.addEventListener('change', function (e) {
   }
 });
 document.addEventListener('submit', function (e) {
+  if (e.target.id === 'fmasuk') { e.preventDefault(); hantarMasuk(); return; }
   if (e.target.id !== 'frm') return;
   e.preventDefault();
   simpanBorang();
@@ -198,13 +212,54 @@ document.addEventListener('submit', function (e) {
 });
 
 if (window.PREVIEW_GURU) $('banner').textContent = window.PREVIEW_GURU.banner;
-if (!K) { mesej('Link tidak lengkap', 'Buka link penuh yang dihantar oleh admin HYB. Kalau hilang, minta link baru.'); return; }
-panggil('muatGuru', [K], function (d) {
-  D = d;
-  if (!D.tempat.length) { mesej('Tiada kelas', 'Belum ada tempat kelas dalam rekod. Hubungi admin HYB.'); return; }
-  var mine = D.tempat.filter(function (t) { return t.saya; });
-  if (D.belum.length) mula(D.belum[0].tempatId, D.belum[0].tarikh);
-  else mula(mine.length === 1 ? mine[0].id : '');
-  render();
-}, function (m) { mesej('Tak dapat buka', m); });
+/* ---------- Log masuk: no. telefon + PIN ---------- */
+var M = { tel: '', baru: false };
+function paparMasuk(nota, salah) {
+  var tel = M.tel;
+  app.innerHTML = '<form class="card" id="fmasuk" novalidate><div class="card-h"><h2>' + (M.baru ? 'Set PIN anda' : 'Log masuk guru') + '</h2></div><div class="card-b">' +
+    (nota ? '<div class="help akhir-f" style="margin:0 0 12px">' + esc(nota) + '</div>' : '') +
+    (salah ? '<div class="err">' + esc(salah) + '</div>' : '') +
+    (M.baru ? '<p class="hai" style="margin:0 0 12px">Ini kali pertama anda log masuk. Taip semula PIN 4 digit yang sama untuk sahkan. Ingat PIN ini untuk log masuk akan datang.</p>' :
+      '<p class="hai" style="margin:0 0 12px">Guna no. telefon yang anda beri kepada HYB. Kali pertama log masuk, anda pilih sendiri PIN 4 digit.</p>') +
+    '<div class="fld"><label for="m_tel">No. telefon</label><input type="tel" id="m_tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="Contoh: 012-345 6789" value="' + esc(tel) + '"' + (M.baru ? ' readonly' : '') + '></div>' +
+    '<div class="fld"><label for="m_pin">PIN (4 digit)</label><input type="password" id="m_pin" inputmode="numeric" autocomplete="' + (M.baru ? 'new-password' : 'current-password') + '" maxlength="4" pattern="[0-9]*" placeholder="••••"' + (M.baru ? ' value="' + esc(M.pin) + '" readonly' : '') + '></div>' +
+    (M.baru ? '<div class="fld"><label for="m_ulang">Taip semula PIN</label><input type="password" id="m_ulang" inputmode="numeric" autocomplete="new-password" maxlength="4" pattern="[0-9]*" placeholder="••••"></div>' : '') +
+    '<button class="btn" type="submit" id="m_btn">' + (M.baru ? 'Simpan PIN dan masuk' : 'Masuk') + '</button>' +
+    (M.baru ? '<button class="btn sec" type="button" id="m_batal" style="margin-top:8px">Tukar no. telefon atau PIN</button>' : '') +
+    '<div class="help" style="margin-top:12px;text-align:center">Lupa PIN atau no. telefon tak dikenali? Hubungi admin HYB.</div></div></form>';
+  var f = $(M.baru ? 'm_ulang' : (tel ? 'm_pin' : 'm_tel')); if (f) f.focus();
+  if ($('m_batal')) $('m_batal').onclick = function () { M.baru = false; M.pin = ''; paparMasuk(); };
+}
+function hantarMasuk() {
+  var tel = $('m_tel').value.trim(), pin = $('m_pin').value.trim(), ulang = $('m_ulang') ? $('m_ulang').value.trim() : null;
+  M.tel = tel;
+  var salah = !tel ? 'Isi no. telefon.' : !/^\d{4}$/.test(pin) ? 'PIN mesti 4 digit nombor.' : (ulang !== null && ulang !== pin) ? 'PIN tidak sama. Taip semula.' : '';
+  if (salah) { paparMasuk('', salah); return; }
+  var b = $('m_btn'); b.disabled = true; b.textContent = 'Menyemak...';
+  panggil('masukGuru', [tel, pin, ulang], function (r) {
+    if (r.pinBaru) { M.baru = true; M.pin = pin; paparMasuk(); return; }
+    M = { tel: '', baru: false }; K = r.k; tulisSesi(K); buka();
+  }, function (m) {
+    M.baru = false; M.pin = '';
+    paparMasuk('', m);
+  });
+}
+
+function buka() {
+  app.innerHTML = '<div class="card"><div class="loading"><div class="spin"></div>Memuatkan...</div></div>';
+  panggil('muatGuru', [K], function (d) {
+    D = d;
+    if (!D.tempat.length) { mesej('Tiada kelas', 'Belum ada tempat kelas dalam rekod. Hubungi admin HYB.'); return; }
+    var mine = D.tempat.filter(function (t) { return t.saya; });
+    if (D.belum.length) mula(D.belum[0].tempatId, D.belum[0].tarikh);
+    else mula(mine.length === 1 ? mine[0].id : '');
+    render();
+  }, function (m) {
+    if (DARI_LINK || /Terlalu banyak|tidak aktif|tidak dijumpai/.test(m)) { mesej('Tak dapat buka', m); return; }
+    K = ''; tulisSesi(''); paparMasuk(m);
+  });
+}
+
+if (window.PREVIEW_GURU) $('banner').textContent = window.PREVIEW_GURU.banner;
+if (K) buka(); else paparMasuk();
 })();

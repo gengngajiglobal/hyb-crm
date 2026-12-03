@@ -1,5 +1,5 @@
 /* Sambungan laman awam (App Laporan Guru, Borang Pendaftaran) ke Supabase.
-   Hanya publishable key. Setiap function semak kod guru / had kekerapan dalam database. */
+   Hanya publishable key. Setiap function semak kod / sesi guru / had kekerapan dalam database. */
 (function () {
   'use strict';
   var C = window.HYB_CONFIG || {};
@@ -10,6 +10,8 @@
     muatGuru: function (a) { return ['guru_muat', { k: a[0] }]; },
     muatPelajar: function (a) { return ['guru_pelajar', { k: a[0], tempat: a[1] }]; },
     hantarLaporan: function (a) { return ['guru_hantar', { k: a[0], p: JSON.parse(a[1]) }]; },
+    masukGuru: function (a) { return ['guru_masuk', { tel: a[0], pin: a[1], ulang: a[2] }]; },
+    keluarGuru: function (a) { return ['guru_keluar', { k: a[0] }]; },
     muatBorang: function () { return ['daftar_borang', {}]; },
     hantarPendaftaran: function (a) { return ['daftar_hantar', { p: JSON.parse(a[0]) }]; }
   };

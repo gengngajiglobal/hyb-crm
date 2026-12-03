@@ -43,7 +43,8 @@
     buangLokasi: 'buang_lokasi',
     // Fasa 3: link laporan guru (app guru.html)
     janaLinkGuru: 'jana_link_guru',
-    batalLinkGuru: 'batal_link_guru'
+    batalLinkGuru: 'batal_link_guru',
+    resetPinGuru: 'reset_pin_guru'
   };
   // Fungsi yang ambil argumen berasingan (bukan satu JSON)
   var ARG = {
