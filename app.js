@@ -936,6 +936,14 @@ var SIM = {
     S.D.laporan.push({ tarikh: p.tarikh, tempatId: p.tempatId, tempatNama: (TMAP[p.tempatId] || {}).nama, guru: p.guru, hadir: +p.hadir, topik: p.topik, isu: p.isu, oleh: S.D.user.nama });
     return { ok: true, id: p.tempatId, mesej: 'Laporan kelas disimpan' };
   },
+  kemaskiniLaporan: function (p) {
+    var l = (S.D.laporan || []).filter(function (x) { return x.tempatId === p.tempatId && x.tarikh === p.tarikh; })[0];
+    if (!l) throw new Error('Laporan ini tak dijumpai. Muat semula CRM.');
+    if (normGuru(l.guru) !== normGuru(p.guruLama)) throw new Error('Laporan ini baru diubah oleh orang lain (guru kini: ' + l.guru + '). Muat semula CRM.');
+    if (l.guru !== p.guru) simLog('Guru', p.tempatId, 'Laporan kelas ' + fmtV(p.tarikh) + ' diedit: guru ' + l.guru + ' → ' + p.guru);
+    l.guru = p.guru; l.topik = p.topik; l.isu = p.isu;
+    return { ok: true, id: p.tempatId, mesej: 'Laporan ' + fmtV(p.tarikh) + ' dikemas kini' };
+  },
   simpanGuru: function (p) {
     S.D.guru = S.D.guru || [];
     var g = p.id && S.D.guru.filter(function (x) { return x.id === p.id; })[0], baru = !g;
@@ -1270,6 +1278,27 @@ function borangLaporan(tempatId, tarikhKelas) {
   });
 }
 
+/* ---------- borang: edit laporan (betulkan guru / topik / isu) ---------- */
+// Laporan dikenal ikut tempat + tarikh (satu laporan sahaja bagi setiap tempat+tarikh). Kehadiran pelajar tak diubah di sini.
+function borangEditLaporan(tempatId, tarikhKelas) {
+  var l = (S.D.laporan || []).filter(function (x) { return x.tempatId === tempatId && x.tarikh === tarikhKelas; })[0];
+  if (!l) { toast('Laporan tak dijumpai. Muat semula CRM.'); return; }
+  var t = TMAP[tempatId] || {}, opts = senaraiGuruLaporan();
+  if (l.guru && !opts.some(function (n) { return normGuru(n) === normGuru(l.guru); })) opts = [l.guru].concat(opts);
+  var semasa = opts.filter(function (n) { return normGuru(n) === normGuru(l.guru); })[0] || l.guru;
+  bukaBorang({
+    tajuk: 'Edit laporan kelas', sub: (t.nama || tempatId) + ' · ' + fmtV(tarikhKelas) + ' · ' + l.hadir + ' hadir', fn: 'kemaskiniLaporan', butang: 'Simpan perubahan',
+    nilai: { guru: semasa, topik: l.topik, isu: l.isu },
+    fields: [
+      { k: 'guru', l: 'Guru yang mengajar', type: 'select', req: 1, kosong: 'Pilih guru...', opts: opts, full: 1,
+        help: 'Guru ganti dikira atas nama sendiri dalam Rekod mengajar dan elaun. Dihantar oleh: ' + (l.oleh || '–') + '.' },
+      { k: 'topik', l: 'Aktiviti / topik', type: 'textarea', req: 1, full: 1 },
+      { k: 'isu', l: 'Isu atau perhatian', type: 'textarea', full: 1 }
+    ],
+    pre: function (v) { return { tempatId: tempatId, tarikh: tarikhKelas, guruLama: l.guru, guru: v.guru, topik: v.topik, isu: v.isu }; }
+  });
+}
+
 /* ---------- borang: log ---------- */
 function borangLog(ref, jenis) {
   var D = S.D, isT = /^HYB-T\d+$/.test(ref || ''), t = TMAP[ref];
@@ -1459,7 +1488,9 @@ function renderProfil() {
   h += '<div class="card"><div class="card-h"><h3>Laporan kelas</h3><span class="sub r">' + lap.length + ' sesi</span></div><div class="card-b">' +
     (lap.length ? '<div class="hint" style="margin:0 0 10px">Purata hadir 4 sesi terakhir: <b>' + purata.toFixed(1) + '</b> daripada ' + r.aktif + ' aktif (' + pct(r.aktif ? purata / r.aktif : null) + ')</div>' +
       '<ul class="tl">' + lap.slice(0, 5).map(function (l) {
-        return '<li><span class="tl-d">' + esc(fmtV(l.tarikh)) + '</span><div><div><b>' + esc(l.hadir) + ' hadir</b> · ' + esc(l.topik) + '</div>' + (l.isu ? '<div class="m">Isu: ' + esc(l.isu) + '</div>' : '') + '</div></li>';
+        return '<li><span class="tl-d">' + esc(fmtV(l.tarikh)) + '</span><div style="flex:1;min-width:0"><div><b>' + esc(l.hadir) + ' hadir</b> · ' + esc(l.topik) + '</div>' +
+          (l.guru ? '<div class="m">Guru: ' + esc(l.guru) + '</div>' : '') + (l.isu ? '<div class="m">Isu: ' + esc(l.isu) + '</div>' : '') + '</div>' +
+          (bolehTulis() ? '<button class="btn sm" style="margin-left:auto;align-self:flex-start" data-act="lap-edit" data-t="' + esc(l.tempatId) + '" data-d="' + esc(l.tarikh) + '" title="Betulkan guru / topik">Edit</button>' : '') + '</li>';
       }).join('') + '</ul>'
       : '<div class="empty">Belum ada laporan kelas.</div>') + '</div></div></div>';
 
@@ -1630,14 +1661,15 @@ function kadRekodMengajar() {
         return '<tr><td><span class="nm">' + esc(r.nama) + '</span><div class="m">' + esc(tempatU.join(', ') || 'guru ganti sahaja') + '</div></td>' +
           '<td class="n"><b style="font-size:16px">' + r.n + '</b></td>' +
           '<td>' + r.sesi.map(function (x) {
-            return '<span class="chip ' + (x.ganti ? 'c-y' : 'c-b') + '" style="margin:1px 3px 1px 0" title="' + esc(fmt(x.d) + ' · ' + x.tempat + (x.ganti ? ' · ganti ' + x.guruTetap : '') + ' · ' + x.hadir + ' hadir') + '">' +
+            return '<span class="chip ' + (x.ganti ? 'c-y' : 'c-b') + (bolehTulis() ? ' click" data-act="lap-edit" data-t="' + esc(x.tempatId) + '" data-d="' + esc(isoHari(x.d)) + '" role="button" tabindex="0' : '') + '" style="margin:1px 3px 1px 0" title="' + esc(fmt(x.d) + ' · ' + x.tempat + (x.ganti ? ' · ganti ' + x.guruTetap : '') + ' · ' + x.hadir + ' hadir' + (bolehTulis() ? ' · klik untuk edit guru' : '')) + '">' +
               hbPendek(x.d) + (x.ganti ? ' ganti ' + esc(x.guruTetap) : '') + (tempatU.length > 1 && !x.ganti ? ' ' + esc(x.tempatId.replace('HYB-', '')) : '') + '</span>';
           }).join('') + '</td>' +
           '<td class="n">' + (r.ganti || '–') + '</td><td class="n">' + rm(r.n * kadar) + '<div class="m">' + r.n + ' × ' + rm(kadar) + '</div></td></tr>';
       }).join('') +
       '<tr class="tot"><td>Jumlah</td><td class="n">' + R.sesi + '</td><td></td><td class="n">' + (jumGanti || '–') + '</td><td class="n"><b>' + rm(R.sesi * kadar) + '</b></td></tr></tbody></table></div>' +
       '<div class="card-b"><div class="m" style="font-size:12px">Kiraan ikut nama guru yang ditulis dalam laporan kelas, jadi guru ganti dikira atas nama dia sendiri dan guru asal tak dikira untuk tarikh itu. Petak kuning ialah sesi ganti. ' +
-      'Anggaran elaun = bilangan sesi × ' + rm(kadar) + ' (' + rm(num(S.D.tetapan.guru)) + ' dibahagi 4 sesi, dari Tetapan). Sahkan dengan finance sebelum bayar.</div></div></div>';
+      'Anggaran elaun = bilangan sesi × ' + rm(kadar) + ' (' + rm(num(S.D.tetapan.guru)) + ' dibahagi 4 sesi, dari Tetapan). Sahkan dengan finance sebelum bayar.' +
+      (bolehTulis() ? ' Tersalah nama guru? Klik tarikh untuk edit laporan itu.' : '') + '</div></div></div>';
   }
   if (R.tiada.length) {
     var kump = {}; R.tiada.forEach(function (x) { (kump[x.t.id] = kump[x.t.id] || { t: x.t, d: [] }).d.push(x.d); });
@@ -3010,6 +3042,7 @@ function teksLaporan() {
 function aksiFasa4(a, el) {
   switch (a) {
     case 'lap-isi': borangLaporan(el.getAttribute('data-t') || '', el.getAttribute('data-d') || ''); return true;
+    case 'lap-edit': if (bolehTulis()) borangEditLaporan(el.getAttribute('data-t') || '', el.getAttribute('data-d') || ''); return true;
     case 'lap-salin': modalTeks('Laporan ' + label(S.bulan), teksLaporan()); return true;
     case 'kt-mod': KT.mod = el.getAttribute('data-m'); KT.pilih = ''; renderLaporan(); return true;
     case 'kt-pilih': KT.pilih = el.getAttribute('data-k'); renderLaporan(); return true;
