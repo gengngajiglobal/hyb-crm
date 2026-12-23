@@ -181,24 +181,41 @@ function kosTempat(t, std) {
   var k = t && t.kosKhas;
   return (k === '' || k === null || k === undefined || isNaN(+k)) ? std : +k;
 }
+/* Satu formula kutipan untuk semua skrin (Dashboard, Kutipan Yuran, Laporan, Profil Tempat).
+   - Pelajar Aktif: ikut status yuran bulan itu ('kosong' jika tiada status).
+   - Pelajar tidak aktif (Berhenti, Daftar, Lead): dikira HANYA jika status bulan itu Dibayar,
+     contoh pelajar trial bayar RM25 untuk 2 kelas lalu berhenti. Bayaran itu tetap collection (Ka, 23/12/2026).
+   - Wang = amaun sebenar dalam lejar; jika tiada rekod, yuran tempat. */
+var KOD_YURAN = { 'Dibayar': 'dibayar', 'Belum bayar': 'belum', 'Tertunggak': 'tertunggak', 'Ditaja': 'ditaja', 'Dikecualikan': 'kecuali' };
+function statusBayarBulan(p, b) {
+  var y = p.yuran[b];
+  if (p.status === 'Aktif') return KOD_YURAN[y] || 'kosong';
+  return y === 'Dibayar' ? 'dibayar' : null;
+}
+function wangYuran(p, b, yuranTempat) { return amaunBayar(p.id, b) || yuranTempat; }
+
 function kira() {
   var D = S.D, T = D.tetapan, b = S.bulan, now = today();
   var kosSetiap = num(T.guru) + num(T.masjid);
   var per = {};
   D.tempat.forEach(function (t) {
-    per[t.id] = { aktif: 0, dibayar: 0, belum: 0, tertunggak: 0, ditaja: 0, kecuali: 0, kosong: 0, wang: 0, yuran: num(t.yuran) || num(T.yuranStandard) };
+    per[t.id] = { aktif: 0, lain: 0, dibayar: 0, belum: 0, tertunggak: 0, ditaja: 0, kecuali: 0, kosong: 0, wang: 0, yuran: num(t.yuran) || num(T.yuranStandard) };
   });
   var tot = { aktif: 0, dibayar: 0, belum: 0, tertunggak: 0, ditaja: 0, kecuali: 0, kosong: 0,
-    berhenti: 0, lead: 0, daftar: 0, tanpaTempat: 0 };
-  var K = { 'Dibayar': 'dibayar', 'Belum bayar': 'belum', 'Tertunggak': 'tertunggak', 'Ditaja': 'ditaja', 'Dikecualikan': 'kecuali' };
+    berhenti: 0, lead: 0, daftar: 0, tanpaTempat: 0, lain: 0 };
   D.pelajar.forEach(function (p) {
     if (p.status === 'Berhenti') tot.berhenti++;
     if (p.status === 'Lead') tot.lead++;
     if (p.status === 'Daftar') tot.daftar++;
-    if (p.status !== 'Aktif') return;
-    var k = K[p.yuran[b]] || 'kosong';
-    tot.aktif++; tot[k]++;
-    if (per[p.tempatId]) { per[p.tempatId].aktif++; per[p.tempatId][k]++; if (k === 'dibayar') per[p.tempatId].wang += amaunBayar(p.id, b) || per[p.tempatId].yuran; } else tot.tanpaTempat++;
+    var k = statusBayarBulan(p, b);
+    if (!k) return;
+    var aktif = p.status === 'Aktif', r = per[p.tempatId];
+    if (aktif) tot.aktif++; else tot.lain++;
+    tot[k]++;
+    if (!r) { if (aktif) tot.tanpaTempat++; return; }
+    if (aktif) r.aktif++; else r.lain++;
+    r[k]++;
+    if (k === 'dibayar') r.wang += wangYuran(p, b, r.yuran);
   });
 
   var TJ = tajaanTempat(b), TD = daftarTempat(b);
@@ -206,11 +223,11 @@ function kira() {
     var r = per[t.id], jalan = JALAN.indexOf(t.status) > -1;
     var yuran = num(t.yuran) || num(T.yuranStandard);
     var hasil = r.aktif * yuran, kos = jalan ? Math.max(0, kosTempat(t, kosSetiap) - sewaWaive(t.id, b)) : 0;
-    var perlu = r.aktif - r.ditaja - r.kecuali;
+    var perlu = r.aktif - r.ditaja - r.kecuali + r.lain;
     var tt = tarikh(t.tarikhTindakan);
     return {
       t: t, id: t.id, jalan: jalan, yuran: yuran,
-      aktif: r.aktif, dibayar: r.dibayar, belum: r.belum, tertunggak: r.tertunggak,
+      aktif: r.aktif, lain: r.lain, dibayar: r.dibayar, belum: r.belum, tertunggak: r.tertunggak,
       ditaja: r.ditaja, kecuali: r.kecuali, kosong: r.kosong,
       hasil: hasil, kos: kos, untung: hasil - kos, kutipanYuran: r.wang, kutipanKadar: r.dibayar * yuran, tajaan: TJ[t.id] || 0, daftar: TD[t.id] || 0, kutipan: r.wang + (TJ[t.id] || 0) + (TD[t.id] || 0),
       perlu: perlu, pk: perlu > 0 ? r.dibayar / perlu : null,
@@ -223,7 +240,7 @@ function kira() {
   var s = function (k) { return rows.reduce(function (a, r) { return a + r[k]; }, 0); };
   var jalanN = rows.filter(function (r) { return r.jalan; }).length;
   var hasil = s('hasil'), kos = s('kos'), kutipan = s('kutipan'), kutipanYuran = s('kutipanYuran'), tajaan = s('tajaan'), daftar = s('daftar');
-  var perluBayar = tot.aktif - tot.ditaja - tot.kecuali;
+  var perluBayar = tot.aktif - tot.ditaja - tot.kecuali + tot.lain;
   return {
     rows: rows, tot: tot, kosSetiap: kosSetiap,
     kelasJalan: jalanN,
@@ -2310,7 +2327,7 @@ function renderKutipan() {
 
   // KPI bulan
   h += '<div class="grid kpis k4">' +
-    '<div class="card kpi"><div class="l">Kutipan ' + esc(label(b)) + '</div><div class="v">' + rm(k.kutipan) + '</div><div class="s">daripada potensi ' + rm(k.hasil) + (k.tajaan ? ' · termasuk tajaan ' + rm(k.tajaan) : '') + (k.daftar ? ' · pendaftaran ' + rm(k.daftar) : '') + '</div></div>' +
+    '<div class="card kpi"><div class="l">Kutipan ' + esc(label(b)) + '</div><div class="v">' + rm(k.kutipan) + '</div><div class="s">daripada potensi ' + rm(k.hasil) + (k.tajaan ? ' · termasuk tajaan ' + rm(k.tajaan) : '') + (k.daftar ? ' · pendaftaran ' + rm(k.daftar) : '') + (k.tot.lain ? ' · ' + k.tot.lain + ' pelajar tidak aktif yang bayar' : '') + '</div></div>' +
     '<div class="card kpi"><div class="l">% kutipan</div><div class="v ' + (k.pk >= k.pm ? 'pos' : 'neg') + '">' + pct(k.pk) + '</div><div class="s">' + k.tot.dibayar + '/' + k.perluBayar + ' pelajar · pulang modal ' + pct(k.pm) + '</div></div>' +
     '<div class="card kpi"><div class="l">Belum bayar</div><div class="v">' + k.tot.belum + '</div><div class="s">' + rm(k.rows.reduce(function (a, r) { return a + r.belum * r.yuran; }, 0)) + ' belum dikutip</div></div>' +
     '<div class="card kpi"><div class="l">Tunggakan bulan lepas</div><div class="v' + (tg.rm ? ' neg' : '') + '">' + rm(tg.rm) + '</div><div class="s">' + tg.n + ' pelajar' + (k.tot.tertunggak ? ' · ' + k.tot.tertunggak + ' tertunggak ' + esc(label(b)) : '') + (k.tot.kosong ? ' · ' + k.tot.kosong + ' status kosong' : '') + '</div></div></div>';
@@ -2841,12 +2858,13 @@ function statBulan(b) {
     var mula = tarikh(t.tarikhMula), jalan = JALAN.indexOf(t.status) > -1 && (!mula || mula <= akhir);
     per[t.id] = { t: t, yuran: num(t.yuran) || num(S.D.tetapan.yuranStandard), dibayar: 0, perlu: 0, taja: 0, kutipan: 0, kos: jalan ? Math.max(0, kosTempat(t, kos) - sewaWaive(t.id, b)) : 0, jalan: jalan };
   });
+  // Formula sama dengan kira(): statusBayarBulan + amaun sebenar (wangYuran)
   S.D.pelajar.forEach(function (p) {
-    var y = p.yuran[b], r = per[p.tempatId];
-    if (!y || !r) return;
-    if (y === 'Ditaja' || y === 'Dikecualikan') { r.taja++; return; }
+    var k = statusBayarBulan(p, b), r = per[p.tempatId];
+    if (!k || !r) return;
+    if (k === 'ditaja' || k === 'kecuali') { r.taja++; return; }
     r.perlu++;
-    if (y === 'Dibayar') { r.dibayar++; r.kutipan += r.yuran; }
+    if (k === 'dibayar') { r.dibayar++; r.kutipan += wangYuran(p, b, r.yuran); }
   });
   var TJ = tajaanTempat(b), TD = daftarTempat(b);
   var rows = S.D.tempat.map(function (t) { var r = per[t.id]; r.tajaan = TJ[t.id] || 0; r.daftar = TD[t.id] || 0; r.kutipan += r.tajaan + r.daftar; r.pk = r.perlu ? r.dibayar / r.perlu : null; r.untung = r.kutipan - r.kos; return r; });
